@@ -14,6 +14,7 @@ body{margin:0;background:var(--ground);color:#17212f;font:500 18px/1.3 Dosis,ui-
 #ground{position:fixed;inset:0;width:100%;height:100%}
 #board{position:relative;width:100%;height:100%;overflow:visible;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 #board.drag{cursor:grabbing}#board.cut{cursor:none}
+#strip{cursor:ns-resize}#strip[hidden]{display:none}#board.bar{cursor:ns-resize}
 #grip{visibility:hidden}#board.drag #grip{visibility:visible}
 footer{position:relative;background:var(--bar);color:#fff;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 26px;padding:8px 12px}
 footer p{margin:0;white-space:nowrap}
@@ -61,9 +62,17 @@ li.me{background:var(--accent)}
     <radialGradient id="knob" cx=".36" cy=".3" r=".75"><stop offset="0" stop-color="var(--knob1)"/><stop offset=".3" stop-color="var(--knob2)"/><stop offset="1" stop-color="var(--knob3)"/></radialGradient>
     <radialGradient id="steel" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="var(--ball1)"/><stop offset="1" stop-color="var(--ball2)"/></radialGradient>
     <radialGradient id="glass" cx=".4" cy=".2" r=".9"><stop offset="0" stop-color="var(--glass1)"/><stop offset="1" stop-color="var(--glass2)"/></radialGradient>
+    <clipPath id="stripClip"><rect x="-80" y="-874" width="160" height="1748" rx="80"/></clipPath>
+    <linearGradient id="roller" x2="0" y2="1"><stop offset="0" stop-color="#000c"/><stop offset=".3" stop-color="#0000"/><stop offset=".7" stop-color="#0000"/><stop offset="1" stop-color="#000c"/></linearGradient>
     <linearGradient id="panel" x2=".3" y2="1"><stop offset="0" stop-color="var(--panel1)"/><stop offset="1" stop-color="var(--panel2)"/></linearGradient>
   </defs>
   <g id="scene"></g>
+  <g id="strip">
+    <rect x="-140" y="-900" width="280" height="1800" rx="140" fill="#00000001"/>
+    <rect x="-106" y="-900" width="212" height="1800" rx="106" fill="var(--bar)" stroke="var(--shine)" stroke-width="8"/>
+    <g clip-path="url(#stripClip)"><rect x="-80" y="-874" width="160" height="1748" fill="var(--wheel)"/><path id="ridges" fill="none" stroke="var(--wheelEdge)" stroke-width="26" stroke-linecap="round"/><rect x="-80" y="-874" width="160" height="1748" fill="url(#roller)"/></g>
+    <path d="M-34 -700L0 -738L34 -700M-34 700L0 738L34 700" fill="none" stroke="#fff" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
   <g id="wheelShadow" fill="#00000040"></g>
   <g id="wheel"></g>
   <g id="knobs"></g>
@@ -76,7 +85,7 @@ li.me{background:var(--accent)}
   <p><b id="levelName">Playground maze</b></p>
   <p>Time <b id="time">0:00.0</b></p>
   <p>Best <b id="best">none yet</b></p>
-  <p class="keys">Drag the wheel, or <kbd>←</kbd><kbd>→</kbd> turn <kbd>↑</kbd><kbd>↓</kbd> 1° a tap</p>
+  <p class="keys">Drag the wheel or bar, or <kbd>←</kbd><kbd>→</kbd> turn <kbd>↑</kbd><kbd>↓</kbd> 1° a tap</p>
   <nav>
     <button id="openLevels" type="button">Mazes</button>
     <button id="openScores" type="button">Scores</button>
@@ -111,8 +120,10 @@ li.me{background:var(--accent)}
   <div class="row"><button class="plain" id="sound" type="button">Sound</button><button class="plain" id="haptics" type="button">Vibration</button></div>
   <p class="note" id="hapticsNote"></p>
   <label>Volume <input id="volume" type="range" min="0" max="100"></label>
+  <h3>Turning bar</h3>
+  <div class="row" id="barSide"><button class="plain" type="button" data-bar="left">Left</button><button class="plain" type="button" data-bar="right">Right</button><button class="plain" type="button" data-bar="off">Off</button></div>
   <h3>Controls</h3>
-  <p>Drag the wheel with a mouse or finger.</p>
+  <p>Drag the wheel, or slide the bar up and down.</p>
   <p><kbd>←</kbd><kbd>→</kbd> turn, <kbd>↑</kbd><kbd>↓</kbd> turn 1° a tap, <kbd>R</kbd> restart, <kbd>N</kbd> new random maze</p>
   <button class="close plain" type="button">Close</button>
 </dialog>
@@ -246,7 +257,7 @@ const THEMES={
   sweets:{name:'Sweet shop',kind:'sprinkles',bits:['#ff5f8f','#ffffff','#5ec8e8','#ffd54a','#8ed46a','#c58be8'],v:{ground:'#ffc2d6',bar:'#5a1f3d',accent:'#ffd54a',post1:'#ffffff',post2:'#ffe9f0',post3:'#e79ab6',panel1:'#7fdcc8',panel2:'#5fc9b3',edge:'#3d9f8b',shine:'#b4f0e3',ink:'#5a1f3d',wheel:'#fff4d9',wheelEdge:'#e6cf9c',leaf:'#ff5f8f',rim:'#5a1f3d',rimLine:'#ff9dbd',glass1:'#7a3520',glass2:'#3f1a10',track:'#ffd9e6',label:'#fff4d9',knob1:'#ffb3c9',knob2:'#f0457a',knob3:'#a01e4c',ball1:'#8fdcf5',ball2:'#1d6f8f'}},
   canyon:{name:'Canyon',kind:'pebbles',bits:['#d98b57','#b7643a','#e9b184','#8f4a2b','#c97a4a'],v:{ground:'#a9552f',bar:'#3b1c26',accent:'#5cc9bd',post1:'#8a6a5c',post2:'#775848',post3:'#4a332a',panel1:'#f5c451',panel2:'#e8a93a',edge:'#b27a1c',shine:'#ffe39a',ink:'#3b1c26',wheel:'#fbeedb',wheelEdge:'#d6bd9c',leaf:'#a9552f',rim:'#3b1c26',rimLine:'#5cc9bd',glass1:'#6a2f35',glass2:'#26111a',track:'#f6d9b8',label:'#fbeedb',knob1:'#8fe6dc',knob2:'#2f9c91',knob3:'#12544e',ball1:'#c9d2d6',ball2:'#37474c'}}};
 const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem('ball-maze-'+k));localStorage.setItem('ball-maze-'+k,JSON.stringify(v))}catch{return null}};
-const prefs={theme:'playground',sound:true,haptics:true,volume:70,...store('prefs')};
+const prefs={theme:'playground',sound:true,haptics:true,volume:70,bar:'right',...store('prefs')};
 if(!THEMES[prefs.theme])prefs.theme='playground';
 
 const drawGround=()=>{
@@ -309,7 +320,7 @@ const fanfare=()=>{[523,659,784,1047].forEach((f,i)=>note(f,i*.11,i===3?.7:.22,.
 // ---------- physics (in the wheel's own frame, gravity turns instead) ----------
 const GRAVITY=2700, DRAG=.55, FRICTION=45, BOUNCE=.08, STEP=1/480;
 const CLEAR=25-19;             // track half-width minus ball radius
-const FAST=115, FINE=18, MAXTURN=300; // degrees per second
+const FAST=115, FINE=18, MAXTURN=2000; // degrees per second; high, so the wheel never lags behind a hand
 let grab=null; // the current drag
 let angle,target,x,y,vx,vy,time,running,done;
 const modal=()=>!!document.querySelector('dialog[open]');
@@ -438,9 +449,24 @@ const draw=()=>{
   $('wheelShadow').setAttribute('transform','translate(18 34) '+r);
   $('trackShadow').setAttribute('transform','translate(3 8) '+r);
   [...$('knobs').children].forEach((k,i)=>{const t=rad(KNOBS[i])+a;k.setAttribute('transform',`translate(${858*Math.cos(t)} ${858*Math.sin(t)})`)});
-  if(grab)$('grip').setAttribute('transform',`rotate(${grab.at+angle})`);
+  const roll=barSign()*rad(angle)*EDGE;
+  $('ridges').setAttribute('transform',`translate(0 ${(roll%RIDGE+RIDGE)%RIDGE})`);
+  if(grab&&!grab.bar)$('grip').setAttribute('transform',`rotate(${grab.at+angle})`);
   $('ball').setAttribute('transform',`translate(${x*c-y*s} ${x*s+y*c})`);
 };
+
+// ---------- turning bar ----------
+// Slides 1:1 with the wheel's edge: down on the right bar pulls the right edge down. No centre, no spring.
+const EDGE=858, RIDGE=92;
+$('ridges').setAttribute('d',Array.from({length:22},(_,i)=>`M-44 ${(i-11)*RIDGE}H44`).join(''));
+const barSign=()=>prefs.bar==='left'?-1:1;
+const layout=()=>{ // tall screens shift the view to make room for the bar beside the wheel
+  const b=$('board'),on=prefs.bar!=='off',tall=b.clientWidth/b.clientHeight<1.05,k=barSign();
+  b.setAttribute('viewBox',on&&tall?`${k>0?-1040:-1340} -1480 2380 2960`:'-1130 -1480 2260 2960');
+  $('strip').toggleAttribute('hidden',!on);
+  $('strip').setAttribute('transform',`translate(${k*(tall?1180:1376)})`);
+};
+new ResizeObserver(layout).observe($('board'));layout();
 
 // ---------- controls ----------
 const boardEl=$('board');
@@ -479,10 +505,13 @@ const follow=(g,dx,dy)=>{
   if(g.cut&&g.bend*g.sense<-2.6){g.sense=-g.sense;g.bend=0}  // nearly half a circle: go the way the hand circles
   if(g.cut)target+=g.sense*len/RIM*180/Math.PI;
 };
-boardEl.addEventListener('pointerdown',e=>{if(e.button||grab||done)return;wake();const p=pointer(e);grab={id:e.pointerId,p,cut:p.r<INNER,sense:0,dx:0,dy:0,hx:0,hy:0,bend:0,min:2/boardEl.getScreenCTM().a,at:Math.atan2(p.y,p.x)*180/Math.PI-angle};boardEl.classList.toggle('cut',grab.cut);boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('drag')});
+boardEl.addEventListener('pointerdown',e=>{if(e.button||grab||done)return;wake();const p=pointer(e);
+  if(e.target.closest('#strip')){grab={id:e.pointerId,p,bar:true};boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('bar');return}
+  grab={id:e.pointerId,p,cut:p.r<INNER,sense:0,dx:0,dy:0,hx:0,hy:0,bend:0,min:2/boardEl.getScreenCTM().a,at:Math.atan2(p.y,p.x)*180/Math.PI-angle};boardEl.classList.toggle('cut',grab.cut);boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('drag')});
 boardEl.addEventListener('pointermove',e=>{
   if(!grab||e.pointerId!==grab.id||done)return;
   const a=grab.p,b=pointer(e);
+  if(grab.bar){target+=barSign()*(b.y-a.y)/EDGE*180/Math.PI;grab.p=b;begin();return}
   const turn=Math.atan2(a.x*b.y-a.y*b.x,a.x*b.x+a.y*b.y)*180/Math.PI;
   if(b.r<INNER)grab.cut=true;
   follow(grab,b.x-a.x,b.y-a.y);
@@ -490,7 +519,7 @@ boardEl.addEventListener('pointermove',e=>{
   boardEl.classList.toggle('cut',grab.cut);grab.p=b;
   begin();
 });
-const drop=e=>{if(grab&&e.pointerId===grab.id){grab=null;boardEl.classList.remove('drag','cut')}};
+const drop=e=>{if(grab&&e.pointerId===grab.id){grab=null;boardEl.classList.remove('drag','cut','bar')}};
 for(const t of['pointerup','pointercancel','lostpointercapture'])boardEl.addEventListener(t,drop);
 $('reset').onclick=e=>{reset();e.currentTarget.blur()};
 
@@ -519,11 +548,13 @@ const showPrefs=()=>{
   $('haptics').textContent='Vibration '+(can&&prefs.haptics?'on':'off');
   $('hapticsNote').textContent=can?'Vibration works on Android phones and tablets.':'This browser doesn’t let web pages vibrate the device.';
   $('volume').value=prefs.volume;
+  for(const b of $('barSide').children)b.setAttribute('aria-pressed',b.dataset.bar===prefs.bar);
 };
 const save=()=>{store('prefs',prefs);showPrefs();setVolume()};
 $('openSettings').onclick=()=>{showPrefs();show('settings')};
 $('sound').onclick=()=>{prefs.sound=!prefs.sound;save();wake();hit(600)};
 $('haptics').onclick=()=>{prefs.haptics=!prefs.haptics;save();buzz(30)};
+$('barSide').onclick=e=>{const b=e.target.closest('[data-bar]');if(b){prefs.bar=b.dataset.bar;save();layout()}};
 $('volume').oninput=e=>{prefs.volume=+e.target.value;save();hit(600)};
 $('themes').onclick=e=>{const b=e.target.closest('[data-theme]');if(b){prefs.theme=b.dataset.theme;save();applyTheme()}};
 
