@@ -18,6 +18,8 @@ footer{position:relative;background:var(--bar);color:#fff;display:flex;flex-wrap
 footer p{margin:0;white-space:nowrap}
 footer nav{display:flex;gap:8px}
 b{font-weight:700;font-variant-numeric:tabular-nums}
+#time,#best{display:inline-block;width:3.9em;white-space:nowrap}
+#time i{display:inline-block;width:.56em;font-style:normal;text-align:center}#time i.p{width:.28em}
 kbd{font:inherit;font-weight:700;background:#fff;color:#17212f;border-radius:5px;padding:0 7px;margin-right:2px}
 footer kbd{background:#fff}dialog kbd{background:#17212f;color:#fff}
 button{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--accent);color:#17212f;cursor:pointer}
@@ -47,7 +49,7 @@ li.me{background:var(--accent)}
 #themes svg{width:56px;height:56px}
 .close{margin-top:18px;width:100%}
 @media(max-width:1180px){footer .keys{display:none}}
-@media(max-width:480px){footer nav{width:100%;gap:6px}footer nav button{flex:1 1 auto;padding:0 8px}footer{gap:6px 18px}}
+@media(max-width:480px){footer nav{width:100%;gap:6px}footer nav button{flex:1 1 auto;padding:0 8px}footer{gap:6px 10px}footer p{font-size:16px}#time{width:3.2em}#best{width:3.5em}}
 </style>
 </head>
 <body>
@@ -362,7 +364,12 @@ const fmt=t=>{t=Math.floor(t*10);return `${Math.floor(t/600)}:${String(Math.floo
 const runs=store('runs')||{}; // level id -> best ten times on this device
 {let old=null;try{old=parseFloat(localStorage.getItem('ball-maze-best'))}catch{}if(old>0&&!runs.photo)runs.photo=[old]}
 const mine=id=>runs[id]?.[0];
-const hud=()=>{$('time').textContent=fmt(time);$('best').textContent=mine(level.id)?fmt(mine(level.id)):'none yet'};
+let shown='';
+const showTime=()=>{ // every digit has its own fixed cell, so nothing moves as the clock runs
+  const t=fmt(time);if(t===shown)return;shown=t;
+  $('time').innerHTML=[...t].map(c=>`<i${/\d/.test(c)?'':' class="p"'}>${c}</i>`).join('');
+};
+const hud=()=>{showTime();$('best').textContent=mine(level.id)?fmt(mine(level.id)):'none yet'};
 
 const cloud={db:null,user:null,me:null,players:new Map(),ready:false,note:''}; // shared board, present only on claude.ai
 let queue=Promise.resolve(),waiting=[];
@@ -449,13 +456,17 @@ addEventListener('keyup',e=>keys.delete(e.key));
 addEventListener('blur',()=>keys.clear());
 
 let grab=null;
-const pointer=e=>{const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(boardEl.getScreenCTM().inverse());return{a:Math.atan2(p.y,p.x)*180/Math.PI,r:Math.hypot(p.x,p.y)}};
-boardEl.addEventListener('pointerdown',e=>{if(e.button||grab||done)return;wake();grab={id:e.pointerId,a:pointer(e).a};boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('drag')});
+const pointer=e=>{const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(boardEl.getScreenCTM().inverse());return{x:p.x,y:p.y,r:Math.hypot(p.x,p.y)}};
+const RIM=742; // inner edge of the white ring
+boardEl.addEventListener('pointerdown',e=>{if(e.button||grab||done)return;wake();grab={id:e.pointerId,p:pointer(e)};boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('drag')});
 boardEl.addEventListener('pointermove',e=>{
   if(!grab||e.pointerId!==grab.id||done)return;
-  const p=pointer(e);let d=p.a-grab.a;grab.a=p.a;
-  if(p.r<90)return;            // too close to the hub to give a steady angle
-  target+=((d+540)%360)-180;begin();
+  // On the ring the wheel follows the cursor exactly. Inside it, the distance moved around the hub
+  // sets the turn, so a given movement turns the wheel the same amount however close to the centre.
+  const a=grab.p,b=pointer(e),cross=a.x*b.y-a.y*b.x;grab.p=b;
+  if(Math.min(a.r,b.r)>=RIM)target+=Math.atan2(cross,a.x*b.x+a.y*b.y)*180/Math.PI;
+  else{const mid=Math.hypot(a.x+b.x,a.y+b.y)/2;if(mid>1)target+=cross/mid/Math.max(mid,RIM)*180/Math.PI}
+  begin();
 });
 const drop=e=>{if(grab&&e.pointerId===grab.id){grab=null;boardEl.classList.remove('drag')}};
 for(const t of['pointerup','pointercancel','lostpointercapture'])boardEl.addEventListener(t,drop);
@@ -502,7 +513,7 @@ const frame=now=>{
   if(modal())acc=0; // paused
   while(acc>=STEP){step();acc-=STEP}
   rollSound(running&&!modal()?Math.hypot(vx,vy):0);
-  if(running)$('time').textContent=fmt(time);
+  if(running)showTime();
   draw();requestAnimationFrame(frame);
 };
 const hot=window.claude?.hot;
