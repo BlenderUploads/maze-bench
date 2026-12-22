@@ -16,7 +16,7 @@ body{margin:0;background:var(--ground);color:#17212f;font:500 18px/1.3 Dosis,ui-
 #board.drag{cursor:grabbing}#board.cut{cursor:none}
 #strip{cursor:ns-resize}#strip[hidden]{display:none}#board.bar{cursor:ns-resize}
 #hand{position:fixed;left:0;top:0;width:36px;height:36px;margin:-18px;border-radius:50%;background:#fff;border:4px solid #17212f;box-shadow:0 0 0 3px var(--accent);pointer-events:none}#hand[hidden]{display:none}
-#grip{visibility:hidden}#board.drag #grip{visibility:visible}
+#grip{visibility:hidden}#board.drag.grip #grip{visibility:visible}
 footer{position:relative;background:var(--bar);color:#fff;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 26px;padding:8px 12px}
 footer p{margin:0;white-space:nowrap}
 footer nav{display:flex;gap:8px}
@@ -510,6 +510,7 @@ addEventListener('blur',()=>keys.clear());
 
 const pointer=(cx,cy)=>{const p=new DOMPoint(cx,cy).matrixTransform(boardEl.getScreenCTM().inverse());return{x:p.x,y:p.y,r:Math.hypot(p.x,p.y)}};
 const RIM=742;   // inner edge of the white ring
+const HAND_ON_EDGE=false; // switched off for now; true makes wheel drags follow the hand's motion (see follow)
 const INNER=600; // closer in than this, the hand counts as cutting across
 
 // The hand stays on the edge. On the ring the wheel follows the cursor exactly. Once the cursor cuts
@@ -530,7 +531,7 @@ const follow=(g,dx,dy)=>{
 };
 boardEl.addEventListener('pointerdown',e=>{if(e.button||grab||done)return;wake();const p=pointer(e.clientX,e.clientY),mouse=e.pointerType==='mouse',at={id:e.pointerId,p,mouse,x:e.clientX,y:e.clientY};
   if(e.target.closest('#strip')){grab={...at,bar:true};boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('bar');if(mouse)lock();return}
-  grab={...at,cut:p.r<INNER,sense:0,dx:0,dy:0,hx:0,hy:0,bend:0,min:2/boardEl.getScreenCTM().a,at:Math.atan2(p.y,p.x)*180/Math.PI-angle};boardEl.classList.toggle('cut',grab.cut);boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('drag');if(mouse)lock()});
+  grab={...at,cut:HAND_ON_EDGE&&p.r<INNER,sense:0,dx:0,dy:0,hx:0,hy:0,bend:0,min:2/boardEl.getScreenCTM().a,at:Math.atan2(p.y,p.x)*180/Math.PI-angle};boardEl.classList.toggle('cut',grab.cut);boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('drag');boardEl.classList.toggle('grip',HAND_ON_EDGE);if(mouse)lock()});
 boardEl.addEventListener('pointermove',e=>{
   if(!grab||e.pointerId!==grab.id||done)return;
   // a locked mouse reports only movement, so keep our own cursor position and loop it at the window's edges
@@ -546,6 +547,12 @@ boardEl.addEventListener('pointermove',e=>{
   }
   const landed=pointer(grab.x,grab.y);
   if(grab.bar){target+=barSign()*(b.y-a.y)/EDGE*180/Math.PI;grab.p=landed;if(my)begin();return}
+  if(!HAND_ON_EDGE){ // direction comes from where the cursor is around the hub, evenly sensitive inside the ring
+    const cross=a.x*b.y-a.y*b.x,mid=Math.hypot(a.x+b.x,a.y+b.y)/2;
+    if(Math.min(a.r,b.r)>=RIM)target+=Math.atan2(cross,a.x*b.x+a.y*b.y)*180/Math.PI;
+    else if(mid>1)target+=cross/mid/Math.max(mid,RIM)*180/Math.PI;
+    grab.p=landed;begin();return;
+  }
   const turn=Math.atan2(a.x*b.y-a.y*b.x,a.x*b.x+a.y*b.y)*180/Math.PI;
   if(b.r<INNER)grab.cut=true;
   follow(grab,b.x-a.x,b.y-a.y);
