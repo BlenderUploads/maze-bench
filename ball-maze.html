@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ball maze</title>
+<meta name="claude:search" content="A playable gravity ball maze modelled on a playground panel: a lime green board with a white scalloped wheel, black knobs and a dark window. Turn the wheel by dragging it with the mouse or with the arrow keys, and gravity rolls a steel ball through the track from S to F. A physics marble labyrinth game with a timer and best time.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dosis:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light;--navy:#17212f;--lime:#a9c92c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#a98a66;color:var(--navy);font:500 18px/1.3 Dosis,ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif;overflow:hidden;display:grid;grid-template-rows:minmax(0,1fr) auto;height:100dvh}
+#chips{position:fixed;inset:0;width:100%;height:100%}
+#board{position:relative;width:100%;height:100%;overflow:visible;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;outline:none}
+#board.drag{cursor:grabbing}
+footer{position:relative;background:var(--navy);color:#fff;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 28px;padding:8px 16px}
+footer p{margin:0}
+b{font-weight:700;font-variant-numeric:tabular-nums}
+kbd{font:inherit;font-weight:700;background:#fff;color:var(--navy);border-radius:5px;padding:0 7px;margin-right:2px}
+button{font:inherit;font-weight:700;min-height:44px;padding:0 20px;border:0;border-radius:22px;background:var(--lime);color:var(--navy);cursor:pointer}
+button:hover{background:#c0df45}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#win{position:fixed;inset:0;margin:auto;width:min(320px,86vw);height:fit-content;padding:24px;border:0;border-radius:24px;background:#fff;color:var(--navy);text-align:center;box-shadow:0 12px 0 #0004}
+#win[hidden]{display:none}
+#win h1{margin:0;font-size:40px;line-height:1.05}
+#win p{margin:8px 0 18px;font-size:20px}
+#win button:focus-visible{outline-color:var(--navy)}
+@media(hover:none){.keys{display:none}}
+</style>
+</head>
+<body>
+<canvas id="chips" aria-hidden="true"></canvas>
+<svg id="board" viewBox="-1130 -1480 2260 2960" role="img" aria-label="Ball maze wheel. Turn it with the arrow keys to roll the ball from S to F.">
+  <defs>
+    <linearGradient id="wood"><stop offset="0" stop-color="#8d7459"/><stop offset=".2" stop-color="#cdb08c"/><stop offset=".75" stop-color="#bb9b76"/><stop offset="1" stop-color="#6d563f"/></linearGradient>
+    <radialGradient id="knob" cx=".36" cy=".3" r=".75"><stop offset="0" stop-color="#7d8794"/><stop offset=".25" stop-color="#343b46"/><stop offset="1" stop-color="#0b0e13"/></radialGradient>
+    <radialGradient id="steel" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#aeb6bf"/><stop offset="1" stop-color="#2f363e"/></radialGradient>
+    <radialGradient id="glass" cx=".4" cy=".2" r=".9"><stop offset="0" stop-color="#4b2530"/><stop offset=".5" stop-color="#241c20"/><stop offset="1" stop-color="#120f12"/></radialGradient>
+    <linearGradient id="green" x2=".3" y2="1"><stop offset="0" stop-color="#b5d238"/><stop offset="1" stop-color="#9dbd24"/></linearGradient>
+  </defs>
+  <g id="scene"></g>
+  <g id="wheelShadow" fill="#4d611080"></g>
+  <g id="wheel"></g>
+  <g id="knobs"></g>
+  <g id="trackShadow" fill="none" stroke="#050406" stroke-width="54" stroke-linecap="round" stroke-linejoin="round"></g>
+  <g id="track" fill="none" stroke="#dfe7f1" stroke-width="50" stroke-linecap="round" stroke-linejoin="round"></g>
+  <g id="ball"><ellipse cx="4" cy="7" rx="20" ry="19" fill="#5d6b7c88"/><circle r="19" fill="url(#steel)"/></g>
+</svg>
+<footer>
+  <p>Time <b id="time">0:00.0</b></p>
+  <p>Best <b id="best">none yet</b></p>
+  <p>Drag the wheel to turn it</p>
+  <p class="keys"><kbd>←</kbd><kbd>→</kbd> turn</p>
+  <p class="keys"><kbd>↑</kbd><kbd>↓</kbd> fine turn, 1° a tap</p>
+  <button id="reset" type="button">Restart</button>
+</footer>
+<section id="win" role="dialog" aria-labelledby="winTitle" hidden>
+  <h1 id="winTitle">You made it!</h1>
+  <p id="winText"></p>
+  <button id="again" type="button">Play again</button>
+</section>
+<script>
+{
+// Track centrelines traced from the photo and straightened. Origin = wheel centre.
+// Every polyline after the first two is a side branch; the ball runs inside them all.
+const TRACK=[[[89,-570],[169,-570],[169,-463],[-22,-463],[-22,-352],[-141,-352],[-141,-543],[-262,-543],[-262,-468],[-391,-468],[-391,-362],[-265,-362],[-265,-286],[-466,-286],[-466,-211],[-180,-211],[-180,-273],[2,-273],[2,-123],[166,-123],[166,-286],[297,-286],[297,-385],[428,-385],[428,-189],[562,-189],[562,-37],[336,-37],[336,-193],[251,-193],[251,-30],[-104,-30],[-104,-115],[-260,-115],[-260,85],[-398,85],[-398,-120],[-570,-120],[-570,201],[-495,201],[-495,160],[-411,160],[-411,275],[-159,275],[-159,223],[-9,223],[-9,106],[-155,106],[-155,56]],
+[[-9,166],[96,166],[96,72],[220,72],[220,184],[358,184],[358,77],[471,77],[471,295],[345,295],[345,396],[122,396],[122,319],[-83,319],[-83,389],[-226,389],[-226,505],[-301,505],[-301,365],[-457,365]],
+[[-226,490],[341,490]],[[163,490],[163,591],[10,591]],[[143,-463],[143,-391],[67,-391],[67,-344]],[[-141,-412],[-181,-412]],[[-466,-250],[-546,-250]],[[2,-189],[-74,-189]],[[166,-200],[127,-200]],[[220,-286],[220,-391]],[[428,-310],[509,-310]],[[447,-37],[447,-89]],[[-260,-103],[-314,-103]],[[-180,-115],[-180,-39]],[[-398,-16],[-345,-16]],[[-570,-34],[-494,-34]],[[-570,56],[-494,56]],[[-524,201],[-524,281]],[[-411,183],[-365,183]],[[-159,223],[-159,178],[-256,178]],[[-58,106],[-58,51]],[[358,109],[309,109]],[[471,77],[541,77]],[[220,199],[173,199]],[[220,184],[220,238]],[[471,212],[562,212],[562,165]],[[430,295],[430,369]],[[99,319],[99,272]],[[231,396],[231,321]],[[-399,365],[-399,433]],[[-9,490],[-9,395]],[[187,490],[187,475]]];
+const START=TRACK[0][0], FINISH=[10,591];
+const SEGS=TRACK.flatMap(p=>p.slice(1).map((b,i)=>[...p[i],...b]));
+const $=id=>document.getElementById(id), rad=d=>d*Math.PI/180;
+
+// ---------- drawing ----------
+const ring=(r,a)=>{ // wavy circle with ten lobes, lined up with the knobs
+  let d='';
+  for(let i=0;i<240;i++){const t=i/240*Math.PI*2,q=r+a*Math.cos(10*(t-Math.PI/2));d+=(i?'L':'M')+(q*Math.cos(t)).toFixed(1)+' '+(q*Math.sin(t)).toFixed(1)}
+  return d+'Z';
+};
+const pathOf=p=>`<path d="M${p.map(q=>q.join(' ')).join('L')}"/>`;
+const KNOBS=[90,162,234,306,18], LEAVES=[270,342,54,126,198];
+const leaf='M-128 0Q0 -58 128 0Q0 58 -128 0Z';
+const leaves=(fill)=>LEAVES.map(a=>`<path fill="${fill}" d="${leaf}" transform="rotate(${a}) translate(858 0) rotate(60)"/>`).join('');
+const letters={ // single-stroke engraving, 200 x 280 box
+  B:'M0 0V280H70A72 72 0 0 0 70 136H0M70 136A68 68 0 0 0 70 0H0',A:'M0 280L75 0L150 280M27 185H123',L:'M0 0V280H130',
+  M:'M0 280V0L85 170L170 0V280',Z:'M0 0H150L0 280H150',E:'M135 0H0V280H135M0 136H115'};
+const word=(w,x,y,gaps)=>[...w].map((c,i)=>`<path d="${letters[c]}" transform="translate(${x+gaps[i]} ${y})"/>`).join('');
+const flyer=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s} 1)" stroke-width="16"><circle r="112"/><circle cx="26" cy="-52" r="15" fill="#17212f"/><path stroke-width="24" d="M160 -42H370M160 -4H310M160 34H245"/></g>`;
+const bolt=(x,y)=>`<g transform="translate(${x} ${y})"><circle r="36" fill="#6f7a80"/><circle r="28" fill="#d5dadd"/><circle r="12" fill="#59636a"/></g>`;
+$('scene').innerHTML=
+  [-1,1].map(s=>`<rect x="${s<0?-1560:1190}" y="-6000" width="370" height="12000" fill="url(#wood)"/>`+
+    [0,1,2,3,4].map(i=>`<path d="M${s*(1240+i*62)} -6000Q${s*(1262+i*62)} 0 ${s*(1240+i*62)} 6000" fill="none" stroke="#6b4f3338" stroke-width="${5+i%3*4}"/>`).join('')).join('')+
+  `<path fill="#4a3a2866" transform="translate(16 26)" d="M-1190 -6000H1190V-1380L1360 -1300V-1040L1190 -960V960L1360 1040V1300L1190 1380V6000H-1190V1380L-1360 1300V1040L-1190 960V-960L-1360 -1040V-1300L-1190 -1380Z"/>
+   <path fill="url(#green)" stroke="#7f9a18" stroke-width="8" stroke-linejoin="round" d="M-1190 -6000H1190V-1380L1360 -1300V-1040L1190 -960V960L1360 1040V1300L1190 1380V6000H-1190V1380L-1360 1300V1040L-1190 960V-960L-1360 -1040V-1300L-1190 -1380Z"/>`+
+  [[-1,-1],[1,-1],[-1,1],[1,1]].map(([x,y])=>bolt(x*1285,y*1170)).join('')+
+  ['#d2e86a','#17212f'].map((c,i)=>`<g fill="none" stroke="${c}" stroke-width="38" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 ${i?0:7})">
+    ${word('BALL',-900,-1410,[0,225,455,655])}${word('MAZE',160,1130,[0,240,455,675])}</g>`).join('')+
+  `<g fill="none" stroke="#17212f" stroke-linecap="round">${flyer(420,-1270,1)}${flyer(-420,1270,-1)}</g>`;
+$('wheelShadow').innerHTML=`<path d="${ring(990,16)}"/>`;
+$('wheel').innerHTML=`<path fill="#f3f4f7" stroke="#c6cad3" stroke-width="7" d="${ring(990,16)}"/>${leaves('#1c2016')}
+  <path fill="#0c1220" d="${ring(742,-19)}"/><path fill="none" stroke="#dfe4ee" stroke-width="4" d="${ring(728,-19)}"/><path fill="url(#glass)" d="${ring(714,-19)}"/>
+  <g fill="none" stroke="#f1f4f8" stroke-width="21" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M7 -600C-6 -622 -54 -622 -56 -594C-58 -564 8 -574 6 -542C4 -512 -48 -514 -60 -538"/><path d="M-90 634V548H-50M-90 590H-56"/></g>`;
+$('knobs').innerHTML=KNOBS.map(()=>`<g><circle cx="12" cy="20" r="98" fill="#7c859466"/><circle r="94" fill="url(#knob)"/><circle r="55" cx="-8" cy="-10" fill="#ffffff0d"/></g>`).join('');
+$('track').innerHTML=$('trackShadow').innerHTML=TRACK.map(pathOf).join('');
+
+const drawChips=()=>{ // bark chip ground
+  const c=$('chips'),w=c.width=innerWidth,h=c.height=innerHeight,g=c.getContext('2d');
+  let s=7;const rnd=()=>(s=s*16807%2147483647)/2147483647;
+  g.fillStyle='#6e5338';g.fillRect(0,0,w,h);
+  const cols=['#c9a77d','#b08d64','#d9bd95','#93714d','#a5825b','#bfa88a','#7d6046'];
+  for(let i=0,n=w*h/90;i<n;i++){g.save();g.translate(rnd()*w,rnd()*h);g.rotate(rnd()*6.3);g.fillStyle=cols[rnd()*7|0];g.fillRect(0,0,8+rnd()*20,3+rnd()*6);g.restore()}
+};
+addEventListener('resize',drawChips);drawChips();
+
+// ---------- physics (in the wheel's own frame, gravity turns instead) ----------
+const GRAVITY=2300, DRAG=.55, FRICTION=45, BOUNCE=.22, STEP=1/480;
+const CLEAR=25-19;             // track half-width minus ball radius
+const FAST=115, FINE=18, MAXTURN=300; // degrees per second
+let angle,target,x,y,vx,vy,time,running,done;
+let spin=0,fineHeld=0;
+const keys=new Set();
+
+const reset=()=>{angle=target=0;[x,y]=START;vx=vy=0;time=0;running=done=false;spin=0;$('win').hidden=true;hud();draw()};
+
+const step=()=>{
+  // wheel: follow the keys and the dragged target at a limited speed
+  if(!done){
+    const turn=keys.has('ArrowRight')-keys.has('ArrowLeft'), fine=keys.has('ArrowDown')-keys.has('ArrowUp');
+    spin=turn?spin+(turn*FAST-spin)*STEP*9:0;
+    fineHeld=fine?fineHeld+STEP:0;
+    target+=spin*STEP+(fineHeld>.25?fine*FINE*STEP:0);
+  }
+  const lim=MAXTURN*STEP;
+  angle+=Math.max(-lim,Math.min(lim,target-angle));
+  if(done)return;
+  const a=rad(angle);
+  vx+=GRAVITY*Math.sin(a)*STEP; vy+=GRAVITY*Math.cos(a)*STEP;
+  let v=Math.hypot(vx,vy);
+  if(v){const k=Math.max(0,1-DRAG*STEP-FRICTION*STEP/v)*Math.min(1,1500/v);vx*=k;vy*=k}
+  x+=vx*STEP;y+=vy*STEP;
+  // keep the ball's centre inside the nearest channel
+  let best=1e9,px,py;
+  for(const [ax,ay,bx,by] of SEGS){
+    const dx=bx-ax,dy=by-ay,t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy)));
+    const qx=ax+t*dx,qy=ay+t*dy,d=(x-qx)**2+(y-qy)**2;
+    if(d<best){best=d;px=qx;py=qy}
+  }
+  best=Math.sqrt(best);
+  if(best>CLEAR){
+    const nx=(x-px)/best,ny=(y-py)/best,out=vx*nx+vy*ny;
+    x=px+nx*CLEAR;y=py+ny*CLEAR;
+    if(out>0){const j=out*(1+(out>60?BOUNCE:0));vx-=nx*j;vy-=ny*j}
+  }
+  if(running)time+=STEP;
+  if(Math.hypot(x-FINISH[0],y-FINISH[1])<16)finish();
+};
+
+const fmt=t=>{t=Math.floor(t*10);return `${Math.floor(t/600)}:${String(Math.floor(t/10)%60).padStart(2,'0')}.${t%10}`};
+let bestTime=null;try{bestTime=parseFloat(localStorage.getItem('ball-maze-best'))||null}catch{}
+const hud=()=>{$('time').textContent=fmt(time);$('best').textContent=bestTime?fmt(bestTime):'none yet'};
+const finish=()=>{
+  done=true;running=false;target=angle;keys.clear();
+  const record=!bestTime||time<bestTime;
+  if(record){bestTime=time;try{localStorage.setItem('ball-maze-best',time)}catch{}}
+  $('winText').textContent=`Finished in ${fmt(time)}. `+(record?'That is your best time.':`Your best is ${fmt(bestTime)}.`);
+  hud();$('win').hidden=false;$('again').focus();
+};
+
+const draw=()=>{
+  const r=`rotate(${angle.toFixed(3)})`,a=rad(angle),c=Math.cos(a),s=Math.sin(a);
+  $('wheel').setAttribute('transform',r);$('track').setAttribute('transform',r);
+  $('wheelShadow').setAttribute('transform','translate(18 34) '+r);
+  $('trackShadow').setAttribute('transform','translate(3 8) '+r);
+  [...$('knobs').children].forEach((k,i)=>{const t=rad(KNOBS[i])+a;k.setAttribute('transform',`translate(${858*Math.cos(t)} ${858*Math.sin(t)})`)});
+  $('ball').setAttribute('transform',`translate(${x*c-y*s} ${x*s+y*c})`);
+};
+
+// ---------- controls ----------
+const board=$('board');
+const begin=()=>{if(!done)running=true};
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==='r'||e.key==='R'){reset();return}
+  if(!/^Arrow(Left|Right|Up|Down)$/.test(e.key))return;
+  e.preventDefault();
+  if(e.repeat||done)return;
+  keys.add(e.key);begin();
+  if(e.key==='ArrowUp')target-=1;
+  if(e.key==='ArrowDown')target+=1;
+});
+addEventListener('keyup',e=>keys.delete(e.key));
+addEventListener('blur',()=>keys.clear());
+
+let grab=null;
+const pointer=e=>{const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(board.getScreenCTM().inverse());return{a:Math.atan2(p.y,p.x)*180/Math.PI,r:Math.hypot(p.x,p.y)}};
+board.addEventListener('pointerdown',e=>{if(e.button||grab||done)return;grab={id:e.pointerId,a:pointer(e).a};board.setPointerCapture(e.pointerId);board.classList.add('drag')});
+board.addEventListener('pointermove',e=>{
+  if(!grab||e.pointerId!==grab.id||done)return;
+  const p=pointer(e);let d=p.a-grab.a;grab.a=p.a;
+  if(p.r<90)return;            // too close to the hub to give a steady angle
+  target+=((d+540)%360)-180;begin();
+});
+const drop=e=>{if(grab&&e.pointerId===grab.id){grab=null;board.classList.remove('drag')}};
+for(const t of['pointerup','pointercancel','lostpointercapture'])board.addEventListener(t,drop);
+$('reset').onclick=e=>{reset();e.currentTarget.blur()};
+$('again').onclick=reset;
+
+// ---------- loop ----------
+let last=0,acc=0;
+const frame=now=>{
+  acc+=Math.min(.05,(now-last)/1000);last=now;
+  while(acc>=STEP){step();acc-=STEP}
+  if(running)$('time').textContent=fmt(time);
+  draw();requestAnimationFrame(frame);
+};
+const hot=window.claude?.hot;
+const boot=d=>{reset();if(d&&Number.isFinite(d.x)){({angle,x,y,time,running}=d);target=angle;hud()}requestAnimationFrame(t=>{last=t;frame(t)})};
+hot?.snapshot?.(()=>done?{}:{angle,x,y,time,running});
+hot?.ready?hot.ready(boot):boot(hot?.data);
+window.mazeState=()=>({angle,target,x,y,vx,vy,time,done});
+}
+</script>
+</body>
+</html>
