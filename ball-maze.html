@@ -15,6 +15,7 @@ body{margin:0;background:var(--ground);color:#17212f;font:500 18px/1.3 Dosis,ui-
 #board{position:relative;width:100%;height:100%;overflow:visible;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 #board.drag{cursor:grabbing}#board.cut{cursor:none}
 #strip{cursor:ns-resize}#strip[hidden]{display:none}#board.bar{cursor:ns-resize}
+#hand{position:fixed;left:0;top:0;width:36px;height:36px;margin:-18px;border-radius:50%;background:#fff;border:4px solid #17212f;box-shadow:0 0 0 3px var(--accent);pointer-events:none}#hand[hidden]{display:none}
 #grip{visibility:hidden}#board.drag #grip{visibility:visible}
 footer{position:relative;background:var(--bar);color:#fff;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 26px;padding:8px 12px}
 footer p{margin:0;white-space:nowrap}
@@ -81,6 +82,7 @@ li.me{background:var(--accent)}
   <g id="track" fill="none" stroke="var(--track)" stroke-width="50" stroke-linecap="round" stroke-linejoin="round"></g>
   <g id="ball"><ellipse cx="4" cy="7" rx="20" ry="19" fill="#00000055"/><circle r="19" fill="url(#steel)"/></g>
 </svg>
+<div id="hand" hidden></div>
 <footer>
   <p><b id="levelName">Playground maze</b></p>
   <p>Time <b id="time">0:00.0</b></p>
@@ -506,12 +508,16 @@ const follow=(g,dx,dy)=>{
   if(g.cut)target+=g.sense*len/RIM*180/Math.PI;
 };
 boardEl.addEventListener('pointerdown',e=>{if(e.button||grab||done)return;wake();const p=pointer(e);
-  if(e.target.closest('#strip')){grab={id:e.pointerId,p,bar:true};boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('bar');return}
+  if(e.target.closest('#strip')){grab={id:e.pointerId,p,bar:true,x:e.clientX,y:e.clientY};boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('bar');if(e.pointerType==='mouse')lock();return}
   grab={id:e.pointerId,p,cut:p.r<INNER,sense:0,dx:0,dy:0,hx:0,hy:0,bend:0,min:2/boardEl.getScreenCTM().a,at:Math.atan2(p.y,p.x)*180/Math.PI-angle};boardEl.classList.toggle('cut',grab.cut);boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('drag')});
 boardEl.addEventListener('pointermove',e=>{
   if(!grab||e.pointerId!==grab.id||done)return;
   const a=grab.p,b=pointer(e);
-  if(grab.bar){target+=barSign()*(b.y-a.y)/EDGE*180/Math.PI;grab.p=b;begin();return}
+  if(grab.bar){
+    if(locked()&&Math.abs(e.movementY)>innerHeight*.6)return; // some systems report a stray jump while locked
+    const dy=locked()?e.movementY/boardEl.getScreenCTM().a:b.y-a.y;
+    if(locked()){const h=innerHeight;grab.y=((grab.y+e.movementY)%h+h)%h;moveHand()}else{grab.x=e.clientX;grab.y=e.clientY}
+    target+=barSign()*dy/EDGE*180/Math.PI;grab.p=b;if(dy)begin();return}
   const turn=Math.atan2(a.x*b.y-a.y*b.x,a.x*b.x+a.y*b.y)*180/Math.PI;
   if(b.r<INNER)grab.cut=true;
   follow(grab,b.x-a.x,b.y-a.y);
@@ -519,8 +525,22 @@ boardEl.addEventListener('pointermove',e=>{
   boardEl.classList.toggle('cut',grab.cut);grab.p=b;
   begin();
 });
-const drop=e=>{if(grab&&e.pointerId===grab.id){grab=null;boardEl.classList.remove('drag','cut','bar')}};
+const drop=e=>{
+  if(!grab||e.pointerId!==grab.id||(e.type==='lostpointercapture'&&grab.bar))return; // locking the mouse ends its capture
+  release();
+};
+const release=()=>{grab=null;boardEl.classList.remove('drag','cut','bar');$('hand').hidden=true;if(locked())document.exitPointerLock()};
 for(const t of['pointerup','pointercancel','lostpointercapture'])boardEl.addEventListener(t,drop);
+
+// While the bar is dragged with a mouse, the real cursor is locked and a drawn one stands in for it. It
+// loops from the bottom of the window to the top and back, so a drag never runs out of room.
+const locked=()=>document.pointerLockElement===boardEl;
+const lock=()=>{try{boardEl.requestPointerLock?.()?.catch?.(()=>{})}catch{}}; // refused: the drag still works, without looping
+const moveHand=()=>{$('hand').style.transform=`translate(${grab.x}px,${grab.y}px)`};
+document.addEventListener('pointerlockchange',()=>{
+  if(locked()){if(grab?.bar){$('hand').hidden=false;moveHand()}else document.exitPointerLock()} // let go before the lock arrived
+  else if(grab?.bar)release(); // Esc, or the window lost focus
+});
 $('reset').onclick=e=>{reset();e.currentTarget.blur()};
 
 const show=id=>{keys.clear();wake();rollSound(0);$(id).showModal()};
