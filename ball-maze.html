@@ -130,7 +130,7 @@ const PHOTO=[[[89,-570],[169,-570],[169,-463],[-22,-463],[-22,-352],[-141,-352],
 const PHOTO_LEVEL={id:'photo',name:'Playground maze',track:PHOTO,start:PHOTO[0][0],finish:[10,591],s:[-26,-567],f:[-70,591]};
 
 // ---------- random levels: the same code always builds the same maze ----------
-const SIZES={E:{name:'Small',pitch:140,stub:1},M:{name:'Medium',pitch:110,stub:3},H:{name:'Large',pitch:84,stub:6}};
+const SIZES={E:{name:'Small',pitch:140,stub:1},M:{name:'Medium',pitch:110,stub:1},H:{name:'Large',pitch:84,stub:2}};
 const LETTERS='23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const newCode=size=>size+'-'+Array.from({length:5},()=>LETTERS[Math.random()*32|0]).join('');
 const dailyId=()=>{const d=new Date();return `D-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
@@ -139,6 +139,25 @@ const seeded=text=>{
   return()=>{h=h+0x6D2B79F5|0;let t=Math.imul(h^h>>>15,1|h);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 };
 const levelName=id=>id==='photo'?'Playground maze':id[0]==='D'?(id===dailyId()?'Today’s maze':'Daily maze '+id.slice(2)):`${SIZES[id[0]].name} ${id}`;
+// Short pockets along the straight runs, as on the real panel: they catch a ball that rolls past carelessly.
+// Lengths and spacing are measured from the photo (tip 15 to 80 from the centreline, one per 350 or so of track).
+const BUMPS=[78,64,50,50,40,22], WALL=62; // WALL = channel width plus the thinnest wall between channels
+const gap=(x,y,[[ax,ay],[bx,by]])=>{const dx=bx-ax,dy=by-ay,t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy)));const ex=x-ax-t*dx,ey=y-ay-t*dy;return Math.sqrt(ex*ex+ey*ey)};
+const addBumps=(track,{start,finish,s,f},rnd)=>{
+  const all=track.map(r=>({r,len:Math.abs(r[1][0]-r[0][0])+Math.abs(r[1][1]-r[0][1])})),sum=a=>a.reduce((n,q)=>n+q.len,0);
+  const runs=all.filter(q=>q.len>=140),total=sum(runs); // straight stretches only, clear of the corners
+  const far=(x,y,[px,py],d)=>(x-px)*(x-px)+(y-py)*(y-py)>=d*d;
+  for(let want=Math.round(sum(all)/380),tries=0;want>0&&tries<900;tries++){
+    let k=rnd()*total,q=0;while(q<runs.length-1&&k>=runs[q].len)k-=runs[q++].len; // longer runs get more
+    if(k<50||k>runs[q].len-50)continue;
+    const host=runs[q].r,flat=host[0][1]===host[1][1],side=rnd()<.5?-1:1,len=BUMPS[rnd()*BUMPS.length|0];
+    const bx=Math.round(host[0][0]+(flat?k:0)),by=Math.round(host[0][1]+(flat?0:k));
+    const tx=bx+(flat?0:side*len),ty=by+(flat?side*len:0);
+    if(tx*tx+ty*ty>625*625||!far(bx,by,start,75)||!far(bx,by,finish,75)||!far(tx,ty,s,85)||!far(tx,ty,f,85))continue;
+    if(track.some(o=>o!==host&&gap(tx,ty,o)<WALL))continue;
+    track.push([[bx,by],[tx,ty]]);want--;
+  }
+};
 const makeLevel=id=>{
   if(id==='photo')return PHOTO_LEVEL;
   const {pitch,stub}=SIZES[id[0]==='D'?'M':id[0]],rnd=seeded(id),pick=a=>a[rnd()*a.length|0];
@@ -176,7 +195,9 @@ const makeLevel=id=>{
       track.push([from,v[i]+1].map(q=>(ax?[c,q]:[q,c]).map(w=>w*pitch)))}}
   }
   const at=([i,j])=>[i*pitch,j*pitch];
-  return{id,name:levelName(id),track,start:at(S),finish:at(F),s:at([S[0]-1,S[1]]),f:at([F[0]-1,F[1]])};
+  const spots={start:at(S),finish:at(F),s:at([S[0]-1,S[1]]),f:at([F[0]-1,F[1]])};
+  addBumps(track,spots,rnd);
+  return{id,name:levelName(id),track,...spots};
 };
 let level=PHOTO_LEVEL,segs=[];
 const $=id=>document.getElementById(id), rad=d=>d*Math.PI/180;
