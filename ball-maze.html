@@ -305,7 +305,7 @@ const rollSound=speed=>{if(!audio)return;const f=Math.min(1,speed/900),t=audio.c
 const fanfare=()=>{[523,659,784,1047].forEach((f,i)=>note(f,i*.11,i===3?.7:.22,.3,'triangle'));buzz([40,50,40,50,120])};
 
 // ---------- physics (in the wheel's own frame, gravity turns instead) ----------
-const GRAVITY=2300, DRAG=.55, FRICTION=45, BOUNCE=.22, STEP=1/480;
+const GRAVITY=2700, DRAG=.55, FRICTION=45, BOUNCE=.08, STEP=1/480;
 const CLEAR=25-19;             // track half-width minus ball radius
 const FAST=115, FINE=18, MAXTURN=300; // degrees per second
 let angle,target,x,y,vx,vy,time,running,done;
