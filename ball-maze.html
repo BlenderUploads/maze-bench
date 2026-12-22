@@ -40,6 +40,7 @@ dialog p{margin:8px 0}
 [aria-pressed=true]{background:#17212f;color:#fff}
 input,select{font:inherit;min-height:44px;width:100%;border:2px solid #8a93a0;border-radius:12px;padding:0 12px;background:#fff;color:#17212f}
 input[type=range]{border:0;padding:0;accent-color:#17212f}
+#nameForm{margin:12px 0}#nameForm[hidden]{display:none}#nameForm input{text-transform:none}
 form.row input{flex:1 1 150px;text-transform:uppercase}
 label{display:block}
 .note{color:#4d5764;font-size:16px}
@@ -133,6 +134,7 @@ li.me{background:var(--accent)}
 <dialog id="win" aria-labelledby="winTitle">
   <h2 id="winTitle">You made it!</h2>
   <p id="winText"></p>
+  <form class="row" id="nameForm"><label for="playerName" style="flex-basis:100%">Name for this record</label><input id="playerName" maxlength="20" autocomplete="nickname" placeholder="Your name"><button class="plain">Save name</button></form>
   <ol id="winList"></ol><p class="note" id="winNote"></p>
   <div class="row"><button id="next" type="button">New random maze</button><button class="plain" id="again" type="button">Play again</button></div>
 </dialog>
@@ -379,7 +381,9 @@ const fmt=t=>{t=Math.floor(t*10);return `${Math.floor(t/600)}:${String(Math.floo
 // ---------- scores ----------
 const runs=store('runs')||{}; // level id -> best ten times on this device
 {let old=null;try{old=parseFloat(localStorage.getItem('ball-maze-best'))}catch{}if(old>0&&!runs.photo)runs.photo=[old]}
-const mine=id=>runs[id]?.[0];
+for(const id in runs)runs[id]=runs[id].map(v=>typeof v==='number'?{t:v}:v); // older saves held bare times
+const mine=id=>runs[id]?.[0]?.t;
+const cleanName=v=>String(v??'').replace(/[\p{C}\s]+/gu,' ').trim().slice(0,20);
 let shown='';
 const showTime=()=>{ // every digit has its own fixed cell, so nothing moves as the clock runs
   const t=fmt(time);if(t===shown)return;shown=t;
@@ -389,19 +393,25 @@ const hud=()=>{showTime();$('best').textContent=mine(level.id)?fmt(mine(level.id
 
 const cloud={db:null,user:null,me:null,players:new Map(),ready:false,note:''}; // shared board, present only on claude.ai
 let queue=Promise.resolve(),waiting=[];
-const post=(id,t)=>{
+// edit(old) gives the fields to merge into this player's own row; edits run one at a time
+const change=edit=>{
   if(!cloud.me||!cloud.db)return;
-  if(!cloud.ready){waiting.push([id,t]);return}
+  if(!cloud.ready){waiting.push(edit);return}
   queue=queue.then(async()=>{
-    const old=cloud.players.get(cloud.me),wins=(Number(old?.wins)||0)+1,was=Number(old?.times?.[id])||Infinity;
-    const next={wins,times:{...old?.times,[id]:Math.min(was,t)}},ref=cloud.db.doc('players/'+cloud.me);
-    const send=()=>old?ref.update({wins,times:{[id]:next.times[id]}}):ref.set(next);
-    try{await send().catch(async e=>{if(e?.code!=='unavailable')throw e;await new Promise(r=>setTimeout(r,600+Math.random()*600));await send()});cloud.players.set(cloud.me,next);cloud.note=''}
-    catch(e){cloud.note=e?.code==='invalid_argument'?'Your time wasn’t posted. The owner needs to give you Contributor access.':'Your time couldn’t be posted just now.'}
+    const old=cloud.players.get(cloud.me),patch=edit(old||{}),ref=cloud.db.doc('players/'+cloud.me);
+    const send=()=>old?ref.update(patch):ref.set(patch);
+    try{
+      await send().catch(async e=>{if(e?.code!=='unavailable')throw e;await new Promise(r=>setTimeout(r,600+Math.random()*600));await send()});
+      cloud.players.set(cloud.me,{...old,...patch,times:{...old?.times,...patch.times},names:{...old?.names,...patch.names}});cloud.note='';
+    }catch(e){cloud.note=e?.code==='invalid_argument'?'Your time wasn’t posted. The owner needs to give you Contributor access.':'Your time couldn’t be posted just now.'}
     refresh();
   });
 };
-const board=id=>[...cloud.players].map(([who,d])=>({who,v:Number(id==='wins'?d.wins:d.times?.[id])})).filter(r=>r.v>0).sort((a,b)=>id==='wins'?b.v-a.v:a.v-b.v);
+const post=(id,t,name)=>change(old=>{
+  const was=Number(old.times?.[id])||Infinity,wins=(Number(old.wins)||0)+1;
+  return t<was?{wins,name,times:{[id]:t},names:{[id]:name}}:{wins};
+});
+const board=id=>[...cloud.players].map(([who,d])=>({who,custom:cleanName(id==='wins'?d.name:d.names?.[id]),v:Number(id==='wins'?d.wins:d.times?.[id])})).filter(r=>r.v>0).sort((a,b)=>id==='wins'?b.v-a.v:a.v-b.v);
 const fill=(ol,rows)=>{ol.replaceChildren(...rows.map(r=>{const li=document.createElement('li');li.className=r.me?'me':'';[['b',r.n],['span',r.name],['b',r.text]].forEach(([t,x])=>{const e=document.createElement(t);e.textContent=x;li.append(e)});return li}))};
 const showShared=async(ol,noteEl,id,max)=>{
   const all=board(id),at=all.findIndex(r=>r.who===cloud.me),rows=all.slice(0,max).map((r,i)=>({...r,n:i+1}));
@@ -409,7 +419,7 @@ const showShared=async(ol,noteEl,id,max)=>{
   const turn=ol.turn=(ol.turn||0)+1;
   let names={};try{names=await cloud.user.profiles(rows.map(r=>r.who))||{}}catch{}
   if(ol.turn!==turn)return;
-  fill(ol,rows.map(r=>({n:r.n,me:r.who===cloud.me,name:r.who===cloud.me?'You':names[r.who]?.name||'Someone',text:id==='wins'?String(r.v):fmt(r.v)})));
+  fill(ol,rows.map(r=>({n:r.n,me:r.who===cloud.me,name:r.who===cloud.me?(r.custom?r.custom+' (you)':'You'):r.custom||names[r.who]?.name||'Someone',text:id==='wins'?String(r.v):fmt(r.v)})));
   noteEl.textContent=cloud.note||(all.length?'':cloud.ready?'No times yet. Finish this one to take first place.':'Loading times…');
 };
 const refresh=()=>{
@@ -418,8 +428,9 @@ const refresh=()=>{
   if($('scores').open){
     if(on)showShared($('sharedList'),$('sharedNote'),id,10);
     const l=runs[id]||[];
-    fill($('localList'),l.length?l.map((t,i)=>({n:i+1,name:i?'':'Best',text:fmt(t)})):[{n:'',name:'No times yet',text:''}]);
+    fill($('localList'),l.length?l.map(({t,n},i)=>({n:i+1,name:n||(i?'':'Best'),text:fmt(t)})):[{n:'',name:'No times yet',text:''}]);
   }
+  if($('win').open&&on&&cloud.ready&&naming&&board(level.id)[0]?.who===cloud.me)$('winTitle').textContent='First place!';
   if($('win').open&&on)showShared($('winList'),$('winNote'),level.id,5);
 };
 const connect=async()=>{
@@ -430,19 +441,29 @@ const connect=async()=>{
   const slow=setTimeout(()=>{cloud.note='The shared times can’t be reached right now.';refresh()},10000);
   db.collection('players').limit(1000).onSnapshot(s=>{
     cloud.players=new Map(s.docs.map(d=>[d.id,d.data()]));
-    if(!s.metadata.fromCache&&!cloud.ready){clearTimeout(slow);cloud.ready=true;cloud.note='';waiting.splice(0).forEach(w=>post(...w))}
+    if(!s.metadata.fromCache&&!cloud.ready){clearTimeout(slow);cloud.ready=true;cloud.note='';waiting.splice(0).forEach(change)}
     refresh();
   },()=>{clearTimeout(slow);cloud.note='The shared times can’t be reached right now.';refresh()});
   refresh();
 };
 
+let naming=null; // the record being named
+const saveName=()=>{
+  if(!naming)return;
+  const name=cleanName($('playerName').value),{id,run}=naming;$('playerName').value=name;
+  if(name===(run.n||''))return;
+  run.n=name;store('runs',runs);prefs.name=name;store('prefs',prefs);
+  change(()=>({name,names:{[id]:name}}));
+};
 const finish=()=>{
-  done=true;running=false;target=angle;keys.clear();
+  release();done=true;running=false;target=angle;keys.clear();
   const t=Math.round(time*100)/100,id=level.id,before=mine(id),record=!before||t<before;
-  runs[id]=[...(runs[id]||[]),t].sort((a,b)=>a-b).slice(0,10);store('runs',runs);
-  $('winText').textContent=`${level.name} in ${fmt(t)}. `+(record?'That is your best time.':`Your best is ${fmt(before)}.`);
+  const run={t,n:prefs.name||''};runs[id]=[...(runs[id]||[]),run].sort((a,b)=>a.t-b.t).slice(0,10);store('runs',runs);
+  $('winText').textContent=`${level.name} in ${fmt(t)}. `+(record?(before?`You beat your old best of ${fmt(before)}.`:'That is your first time on this maze.'):`Your best is ${fmt(before)}.`);
   fill($('winList'),[]);$('winNote').textContent='';
-  fanfare();rollSound(0);hud();post(id,t);$('win').showModal();refresh();
+  fanfare();rollSound(0);hud();post(id,t,run.n);naming=record?{id,run}:null;
+  $('winTitle').textContent=record?'New best time!':'You made it!';$('nameForm').hidden=!record;$('playerName').value=run.n;
+  $('win').showModal();refresh();
 };
 
 const draw=()=>{
@@ -487,7 +508,7 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>keys.delete(e.key));
 addEventListener('blur',()=>keys.clear());
 
-const pointer=e=>{const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(boardEl.getScreenCTM().inverse());return{x:p.x,y:p.y,r:Math.hypot(p.x,p.y)}};
+const pointer=(cx,cy)=>{const p=new DOMPoint(cx,cy).matrixTransform(boardEl.getScreenCTM().inverse());return{x:p.x,y:p.y,r:Math.hypot(p.x,p.y)}};
 const RIM=742;   // inner edge of the white ring
 const INNER=600; // closer in than this, the hand counts as cutting across
 
@@ -507,47 +528,56 @@ const follow=(g,dx,dy)=>{
   if(g.cut&&g.bend*g.sense<-2.6){g.sense=-g.sense;g.bend=0}  // nearly half a circle: go the way the hand circles
   if(g.cut)target+=g.sense*len/RIM*180/Math.PI;
 };
-boardEl.addEventListener('pointerdown',e=>{if(e.button||grab||done)return;wake();const p=pointer(e);
-  if(e.target.closest('#strip')){grab={id:e.pointerId,p,bar:true,x:e.clientX,y:e.clientY};boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('bar');if(e.pointerType==='mouse')lock();return}
-  grab={id:e.pointerId,p,cut:p.r<INNER,sense:0,dx:0,dy:0,hx:0,hy:0,bend:0,min:2/boardEl.getScreenCTM().a,at:Math.atan2(p.y,p.x)*180/Math.PI-angle};boardEl.classList.toggle('cut',grab.cut);boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('drag')});
+boardEl.addEventListener('pointerdown',e=>{if(e.button||grab||done)return;wake();const p=pointer(e.clientX,e.clientY),mouse=e.pointerType==='mouse',at={id:e.pointerId,p,mouse,x:e.clientX,y:e.clientY};
+  if(e.target.closest('#strip')){grab={...at,bar:true};boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('bar');if(mouse)lock();return}
+  grab={...at,cut:p.r<INNER,sense:0,dx:0,dy:0,hx:0,hy:0,bend:0,min:2/boardEl.getScreenCTM().a,at:Math.atan2(p.y,p.x)*180/Math.PI-angle};boardEl.classList.toggle('cut',grab.cut);boardEl.setPointerCapture(e.pointerId);boardEl.classList.add('drag');if(mouse)lock()});
 boardEl.addEventListener('pointermove',e=>{
   if(!grab||e.pointerId!==grab.id||done)return;
-  const a=grab.p,b=pointer(e);
-  if(grab.bar){
-    if(locked()&&Math.abs(e.movementY)>innerHeight*.6)return; // some systems report a stray jump while locked
-    const dy=locked()?e.movementY/boardEl.getScreenCTM().a:b.y-a.y;
-    if(locked()){const h=innerHeight;grab.y=((grab.y+e.movementY)%h+h)%h;moveHand()}else{grab.x=e.clientX;grab.y=e.clientY}
-    target+=barSign()*dy/EDGE*180/Math.PI;grab.p=b;if(dy)begin();return}
+  // a locked mouse reports only movement, so keep our own cursor position and loop it at the window's edges
+  let mx=e.clientX-grab.x,my=e.clientY-grab.y;
+  if(locked()){mx=e.movementX;my=e.movementY;if(Math.abs(mx)>innerWidth*.6||Math.abs(my)>innerHeight*.6)return} // some systems report a stray jump
+  if(!mx&&!my)return;
+  grab.x+=mx;grab.y+=my;
+  const a=grab.p,b=pointer(grab.x,grab.y);
+  if(locked()){
+    const lx=(grab.x%innerWidth+innerWidth)%innerWidth,ly=(grab.y%innerHeight+innerHeight)%innerHeight;
+    if(lx!==grab.x||ly!==grab.y){grab.x=lx;grab.y=ly;grab.cut=true} // looped: from here only the motion counts
+    moveHand();
+  }
+  const landed=pointer(grab.x,grab.y);
+  if(grab.bar){target+=barSign()*(b.y-a.y)/EDGE*180/Math.PI;grab.p=landed;if(my)begin();return}
   const turn=Math.atan2(a.x*b.y-a.y*b.x,a.x*b.x+a.y*b.y)*180/Math.PI;
   if(b.r<INNER)grab.cut=true;
   follow(grab,b.x-a.x,b.y-a.y);
   if(!grab.cut)target+=turn;
-  boardEl.classList.toggle('cut',grab.cut);grab.p=b;
+  boardEl.classList.toggle('cut',grab.cut);grab.p=landed;
   begin();
 });
 const drop=e=>{
-  if(!grab||e.pointerId!==grab.id||(e.type==='lostpointercapture'&&grab.bar))return; // locking the mouse ends its capture
+  if(!grab||e.pointerId!==grab.id||(e.type==='lostpointercapture'&&grab.mouse))return; // locking the mouse ends its capture
   release();
 };
 const release=()=>{grab=null;boardEl.classList.remove('drag','cut','bar');$('hand').hidden=true;if(locked())document.exitPointerLock()};
 for(const t of['pointerup','pointercancel','lostpointercapture'])boardEl.addEventListener(t,drop);
 
-// While the bar is dragged with a mouse, the real cursor is locked and a drawn one stands in for it. It
-// loops from the bottom of the window to the top and back, so a drag never runs out of room.
+// During a mouse drag the real cursor is locked and a drawn one stands in for it. It loops from one
+// edge of the window to the opposite one, so a drag never runs out of room.
 const locked=()=>document.pointerLockElement===boardEl;
 const lock=()=>{try{boardEl.requestPointerLock?.()?.catch?.(()=>{})}catch{}}; // refused: the drag still works, without looping
 const moveHand=()=>{$('hand').style.transform=`translate(${grab.x}px,${grab.y}px)`};
 document.addEventListener('pointerlockchange',()=>{
-  if(locked()){if(grab?.bar){$('hand').hidden=false;moveHand()}else document.exitPointerLock()} // let go before the lock arrived
-  else if(grab?.bar)release(); // Esc, or the window lost focus
+  if(locked()){if(grab?.mouse){$('hand').hidden=false;moveHand()}else document.exitPointerLock()} // let go before the lock arrived
+  else if(grab?.mouse)release(); // Esc, or the window lost focus
 });
 $('reset').onclick=e=>{reset();e.currentTarget.blur()};
 
 const show=id=>{keys.clear();wake();rollSound(0);$(id).showModal()};
 for(const b of document.querySelectorAll('.close'))b.onclick=()=>b.closest('dialog').close();
 for(const d of document.querySelectorAll('dialog'))d.addEventListener('click',e=>{if(e.target===d&&d.id!=='win'){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()}});
-const play=id=>{for(const d of document.querySelectorAll('dialog[open]'))d.close();load(id);document.activeElement?.blur()};
-$('win').addEventListener('close',()=>{if(done)reset()});
+const play=id=>{saveName();naming=null;for(const d of document.querySelectorAll('dialog[open]'))d.close();load(id);document.activeElement?.blur()};
+$('nameForm').onsubmit=e=>{e.preventDefault();saveName();$('next').focus()};
+$('playerName').onchange=saveName;
+$('win').addEventListener('close',()=>{saveName();naming=null;if(done)reset()});
 $('again').onclick=()=>$('win').close();
 $('next').onclick=()=>play(newCode(SIZES[level.id[0]]?level.id[0]:'M'));
 $('openLevels').onclick=()=>{$('codeNote').textContent=SIZES[level.id[0]]?`This maze’s code is ${level.id}. Share it to race on the same maze.`:'';show('levels')};
